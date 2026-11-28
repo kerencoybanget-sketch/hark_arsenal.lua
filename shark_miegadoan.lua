@@ -3,7 +3,6 @@
 local Players    = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS        = game:GetService("UserInputService")
-local TweenS     = game:GetService("TweenService")
 local lp         = Players.LocalPlayer
 local pg         = lp:WaitForChild("PlayerGui")
 local Camera     = workspace.CurrentCamera
@@ -30,7 +29,6 @@ local cfg = {
     fly=false, flySpeed=60,
     noclip=false, fullbright=false, antiAfk=false,
     espCustomer=false, espOrder=false,
-    teleportCustomer=false,
 }
 
 local function fireRemote(name, ...)
@@ -109,6 +107,34 @@ local lighting = game:GetService("Lighting")
 local origBrightness = lighting.Brightness
 local origAmbient = lighting.Ambient
 
+-- ESP via BillboardGui (no Drawing API needed)
+local espBillboards = {}
+local function clearEsp()
+    for _, b in pairs(espBillboards) do
+        pcall(function() b:Destroy() end)
+    end
+    espBillboards = {}
+end
+
+local function addEspBillboard(part, text, color)
+    local bb = Instance.new("BillboardGui")
+    bb.Size = UDim2.new(0, 100, 0, 30)
+    bb.StudsOffset = Vector3.new(0, 3, 0)
+    bb.AlwaysOnTop = true
+    bb.Parent = part
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1,0,1,0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text
+    lbl.TextColor3 = color
+    lbl.TextSize = 14
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextStrokeTransparency = 0
+    lbl.Parent = bb
+    table.insert(espBillboards, bb)
+end
+
+-- GUI
 local sg = Instance.new("ScreenGui")
 sg.Name="SharkMieGadoan"; sg.ResetOnSpawn=false
 sg.DisplayOrder=9999; sg.IgnoreGuiInset=true
@@ -152,7 +178,7 @@ local sidebar=Instance.new("Frame")
 sidebar.Size=UDim2.new(0,130,1,-36); sidebar.Position=UDim2.new(0,0,0,36)
 sidebar.BackgroundColor3=Color3.fromRGB(10,10,14); sidebar.BorderSizePixel=0
 sidebar.ZIndex=11; sidebar.Parent=main
-local sbc=Instance.new("UICorner"); sbc.CornerRadius=UDim.new(0,10); sbc.Parent=sidebar
+Instance.new("UICorner").Parent=sidebar
 local sbf=Instance.new("Frame"); sbf.Size=UDim2.new(0,10,1,0); sbf.Position=UDim2.new(1,-10,0,0)
 sbf.BackgroundColor3=Color3.fromRGB(10,10,14); sbf.BorderSizePixel=0; sbf.ZIndex=11; sbf.Parent=sidebar
 local sul=Instance.new("UIListLayout"); sul.SortOrder=Enum.SortOrder.LayoutOrder
@@ -165,7 +191,7 @@ contentArea.Size=UDim2.new(1,-138,1,-44); contentArea.Position=UDim2.new(0,134,0
 contentArea.BackgroundTransparency=1; contentArea.ZIndex=11; contentArea.Parent=main
 
 local pages={}
-local activeTab=nil
+local tabBtns={}
 
 local function makePage(name)
     local p=Instance.new("ScrollingFrame")
@@ -181,14 +207,13 @@ local function makePage(name)
     return p
 end
 
-local tabBtns={}
 local function makeTab(icon, label, pageName)
     local btn=Instance.new("TextButton")
     btn.Size=UDim2.new(1,0,0,36); btn.BackgroundColor3=Color3.fromRGB(14,14,18)
     btn.Text="  "..icon.."  "..label; btn.TextColor3=Color3.fromRGB(140,150,180)
     btn.TextSize=11; btn.Font=Enum.Font.GothamBold
     btn.TextXAlignment=Enum.TextXAlignment.Left
-    btn.BorderSizePixel=0; btn.ZIndex=12; btn.LayoutOrder=#sidebar:GetChildren(); btn.Parent=sidebar
+    btn.BorderSizePixel=0; btn.ZIndex=12; btn.Parent=sidebar
     Instance.new("UICorner").Parent=btn
     tabBtns[pageName]=btn
     btn.MouseButton1Click:Connect(function()
@@ -197,9 +222,7 @@ local function makeTab(icon, label, pageName)
             b.BackgroundColor3 = n==pageName and Color3.fromRGB(0,80,180) or Color3.fromRGB(14,14,18)
             b.TextColor3 = n==pageName and Color3.new(1,1,1) or Color3.fromRGB(140,150,180)
         end
-        activeTab=pageName
     end)
-    return btn
 end
 
 local pAuto    = makePage("Auto")
@@ -215,7 +238,6 @@ makeTab("⚙","Misc",     "Misc")
 pages["Auto"].Visible=true
 tabBtns["Auto"].BackgroundColor3=Color3.fromRGB(0,80,180)
 tabBtns["Auto"].TextColor3=Color3.new(1,1,1)
-activeTab="Auto"
 
 local function addSep(page, label)
     local f=Instance.new("Frame"); f.Size=UDim2.new(1,0,0,22)
@@ -325,17 +347,17 @@ local function addButton(page, label, color, callback)
     btn.MouseButton1Click:Connect(callback)
 end
 
--- AUTO PAGE
+-- AUTO
 addSep(pAuto, "Gameplay")
-addToggle(pAuto, "Auto Serve Customer",  "autoServe")
-addToggle(pAuto, "Auto Claim Quest",     "autoQuest")
-addToggle(pAuto, "Auto Offline Income",  "autoOffline")
-addToggle(pAuto, "Auto Buy Upgrade",     "autoUpgrade")
-addToggle(pAuto, "Auto Hire Koki",       "autoHire")
-addToggle(pAuto, "Auto Restock",         "autoRestock")
+addToggle(pAuto, "Auto Serve Customer", "autoServe")
+addToggle(pAuto, "Auto Claim Quest",    "autoQuest")
+addToggle(pAuto, "Auto Offline Income", "autoOffline")
+addToggle(pAuto, "Auto Buy Upgrade",    "autoUpgrade")
+addToggle(pAuto, "Auto Hire Koki",      "autoHire")
+addToggle(pAuto, "Auto Restock",        "autoRestock")
 addSep(pAuto, "Utility")
-addToggle(pAuto, "Auto Skip Tutorial",   "autoTutorial")
-addToggle(pAuto, "Anti AFK",             "antiAfk")
+addToggle(pAuto, "Auto Skip Tutorial",  "autoTutorial")
+addToggle(pAuto, "Anti AFK",            "antiAfk")
 addButton(pAuto, "Teleport to Customer", Color3.fromRGB(0,100,60), function()
     local c=getNearestCustomer()
     if c and hrp then
@@ -344,23 +366,23 @@ addButton(pAuto, "Teleport to Customer", Color3.fromRGB(0,100,60), function()
     end
 end)
 
--- CHARACTER PAGE
+-- CHARACTER
 addSep(pChar, "Movement")
 addToggle(pChar, "Speed Hack", "speedHack")
 addSlider(pChar, "Walk Speed", "speedVal", 16, 150, 24)
 addToggle(pChar, "Jump Hack",  "jumpHack")
 addSlider(pChar, "Jump Power", "jumpVal",  50, 300, 50)
 addSep(pChar, "Advanced")
-addToggle(pChar, "Fly",     "fly",     function(v) if v then startFly() else stopFly() end end)
-addSlider(pChar, "Fly Speed","flySpeed",20, 200, 60)
-addToggle(pChar, "Noclip",  "noclip",  function(v) if v then startNoclip() else stopNoclip() end end)
+addToggle(pChar, "Fly",      "fly",      function(v) if v then startFly() else stopFly() end end)
+addSlider(pChar, "Fly Speed","flySpeed", 20, 200, 60)
+addToggle(pChar, "Noclip",   "noclip",   function(v) if v then startNoclip() else stopNoclip() end end)
 
--- VISUALS PAGE
+-- VISUALS
 addSep(pVisuals, "ESP")
-addToggle(pVisuals, "Customer ESP",  "espCustomer")
-addToggle(pVisuals, "Order ESP",     "espOrder")
+addToggle(pVisuals, "Customer ESP", "espCustomer", function(v) if not v then clearEsp() end end)
+addToggle(pVisuals, "Order ESP",    "espOrder",    function(v) if not v then clearEsp() end end)
 addSep(pVisuals, "Environment")
-addToggle(pVisuals, "Full Bright",   "fullbright", function(v)
+addToggle(pVisuals, "Full Bright", "fullbright", function(v)
     if v then
         lighting.Brightness=10; lighting.Ambient=Color3.new(1,1,1)
         lighting.OutdoorAmbient=Color3.new(1,1,1)
@@ -369,20 +391,22 @@ addToggle(pVisuals, "Full Bright",   "fullbright", function(v)
     end
 end)
 
--- MISC PAGE
+-- MISC
 addSep(pMisc, "Info")
 local statusLbl=Instance.new("TextLabel"); statusLbl.Size=UDim2.new(1,0,0,30)
 statusLbl.BackgroundColor3=Color3.fromRGB(14,18,28); statusLbl.BorderSizePixel=0
-statusLbl.Text="Rp --"; statusLbl.TextColor3=Color3.fromRGB(0,200,100)
+statusLbl.Text="💰 Rp --"; statusLbl.TextColor3=Color3.fromRGB(0,200,100)
 statusLbl.TextSize=14; statusLbl.Font=Enum.Font.GothamBold
 statusLbl.LayoutOrder=0; statusLbl.ZIndex=13; statusLbl.Parent=pMisc
 Instance.new("UICorner").Parent=statusLbl
 
+-- insert toggle
 UIS.InputBegan:Connect(function(inp,gpe)
     if gpe then return end
     if inp.KeyCode==Enum.KeyCode.Insert then main.Visible=not main.Visible end
 end)
 
+-- hint bar
 local hintF=Instance.new("Frame"); hintF.Size=UDim2.new(1,0,0,22)
 hintF.Position=UDim2.new(0,0,1,-22); hintF.BackgroundColor3=Color3.fromRGB(10,10,14)
 hintF.BorderSizePixel=0; hintF.ZIndex=11; hintF.Parent=main
@@ -391,12 +415,7 @@ hintL.BackgroundTransparency=1; hintL.Text="[ Insert ] hide/show  |  Shark Hub"
 hintL.TextColor3=Color3.fromRGB(50,60,100); hintL.TextSize=10; hintL.Font=Enum.Font.Gotham
 hintL.ZIndex=12; hintL.Parent=hintF
 
-local espDrawings={}
-local function clearEsp()
-    for _,d in pairs(espDrawings) do pcall(function() d:Remove() end) end
-    espDrawings={}
-end
-
+-- HEARTBEAT
 local tServe,tQuest,tOffline,tUpgrade,tHire,tRestock,tTutorial,tAfk,tEsp,tStatus=
     0,0,0,0,0,0,0,0,0,0
 
@@ -413,8 +432,7 @@ RunService.Heartbeat:Connect(function(dt)
         local bg=hrp:FindFirstChild("FlyGyro")
         if not bv then startFly(); bv=hrp:FindFirstChild("FlyVelocity"); bg=hrp:FindFirstChild("FlyGyro") end
         if bv and bg then
-            local cf=Camera.CFrame
-            local dir=Vector3.zero
+            local cf=Camera.CFrame; local dir=Vector3.zero
             if UIS:IsKeyDown(Enum.KeyCode.W) then dir=dir+cf.LookVector end
             if UIS:IsKeyDown(Enum.KeyCode.S) then dir=dir-cf.LookVector end
             if UIS:IsKeyDown(Enum.KeyCode.A) then dir=dir-cf.RightVector end
@@ -426,89 +444,59 @@ RunService.Heartbeat:Connect(function(dt)
         end
     end
 
-    if cfg.autoServe and tServe>=0.4 then
-        tServe=0
+    if cfg.autoServe and tServe>=0.4 then tServe=0
         clickButtons({"serve","layani","antar","order","sajikan","deliver"})
         fireRemote("Serve"); fireRemote("ServeCustomer"); fireRemote("Order")
     end
-    if cfg.autoQuest and tQuest>=2 then
-        tQuest=0
+    if cfg.autoQuest and tQuest>=2 then tQuest=0
         fireRemote("ClaimQuest"); fireRemote("Quest")
         clickButtons({"claim","quest","misi","reward","hadiah"})
     end
-    if cfg.autoOffline and tOffline>=5 then
-        tOffline=0
+    if cfg.autoOffline and tOffline>=5 then tOffline=0
         fireRemote("OfflineIncome"); fireRemote("Earned")
     end
-    if cfg.autoUpgrade and tUpgrade>=3 then
-        tUpgrade=0
+    if cfg.autoUpgrade and tUpgrade>=3 then tUpgrade=0
         fireRemote("Upgrade"); fireRemote("Buy")
         clickButtons({"upgrade","beli","buy","peralatan","equipment"})
     end
-    if cfg.autoHire and tHire>=5 then
-        tHire=0
+    if cfg.autoHire and tHire>=5 then tHire=0
         fireRemote("Hire"); fireRemote("HireWorker")
         clickButtons({"hire","rekrut","koki","worker","staff"})
     end
-    if cfg.autoRestock and tRestock>=4 then
-        tRestock=0
+    if cfg.autoRestock and tRestock>=4 then tRestock=0
         fireRemote("Restock"); fireRemote("Buy")
         clickButtons({"restock","stok","bahan","refill","supply"})
     end
-    if cfg.autoTutorial and tTutorial>=1 then
-        tTutorial=0
+    if cfg.autoTutorial and tTutorial>=1 then tTutorial=0
         fireRemote("Tutorial")
         clickButtons({"lanjut","next","skip","tutorial","continue"})
     end
-    if cfg.antiAfk and tAfk>=30 then
-        tAfk=0
+    if cfg.antiAfk and tAfk>=30 then tAfk=0
         if hrp then
             local orig=hrp.CFrame
             hrp.CFrame=orig*CFrame.new(0,0,0.1)
             task.defer(function() if hrp then hrp.CFrame=orig end end)
         end
     end
-    if tStatus>=1 then
-        tStatus=0
+    if tStatus>=1 then tStatus=0
         local ls=lp:FindFirstChild("leaderstats")
         local uang=ls and ls:FindFirstChild("Uang")
         if uang then statusLbl.Text="💰 Rp "..tostring(uang.Value) end
     end
-    if tEsp>=0.15 then
-        tEsp=0
+    if tEsp>=0.5 then tEsp=0
         clearEsp()
         if cfg.espCustomer or cfg.espOrder then
             for _,v in pairs(workspace:GetDescendants()) do
                 local n=v.Name:lower()
                 if v:IsA("Model") and (n:find("customer") or n:find("pelanggan") or n:find("npc") or n:find("guest")) then
                     local root=v:FindFirstChild("HumanoidRootPart") or v:FindFirstChildOfClass("Part")
-                    if root then
-                        local vp,onScreen=Camera:WorldToViewportPoint(root.Position)
-                        if onScreen and cfg.espCustomer then
-                            local dot=Drawing.new("Circle"); dot.Radius=6
-                            dot.Position=Vector2.new(vp.X,vp.Y)
-                            dot.Color=Color3.fromRGB(255,200,0); dot.Filled=true
-                            dot.Visible=true; dot.ZIndex=5
-                            table.insert(espDrawings,dot)
-                            local txt=Drawing.new("Text"); txt.Text=v.Name
-                            txt.Position=Vector2.new(vp.X+8,vp.Y-6)
-                            txt.Color=Color3.fromRGB(255,220,100); txt.Size=13
-                            txt.Font=2; txt.Outline=true; txt.Visible=true
-                            table.insert(espDrawings,txt)
-                        end
-                        if cfg.espOrder then
-                            local order=v:FindFirstChild("Order") or v:FindFirstChild("Pesanan")
-                            if order then
-                                local vp2,on2=Camera:WorldToViewportPoint(root.Position+Vector3.new(0,2.5,0))
-                                if on2 then
-                                    local ot=Drawing.new("Text")
-                                    ot.Text="📋 "..tostring(order.Value)
-                                    ot.Position=Vector2.new(vp2.X,vp2.Y)
-                                    ot.Color=Color3.fromRGB(100,220,255); ot.Size=12
-                                    ot.Font=2; ot.Outline=true; ot.Visible=true
-                                    table.insert(espDrawings,ot)
-                                end
-                            end
+                    if root and cfg.espCustomer then
+                        addEspBillboard(root, "👤 "..v.Name, Color3.fromRGB(255,220,80))
+                    end
+                    if cfg.espOrder then
+                        local order=v:FindFirstChild("Order") or v:FindFirstChild("Pesanan")
+                        if order and root then
+                            addEspBillboard(root, "📋 "..tostring(order.Value), Color3.fromRGB(100,220,255))
                         end
                     end
                 end
@@ -516,3 +504,5 @@ RunService.Heartbeat:Connect(function(dt)
         end
     end
 end)
+
+print("[SharkHub] Mie Gadoan loaded OK")
