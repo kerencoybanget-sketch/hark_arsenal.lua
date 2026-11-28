@@ -19,23 +19,21 @@ lp.CharacterAdded:Connect(function(c)
 end)
 
 local cfg = {
-    aimbot=false, norecoil=false,
+    aimbot=false,
     espBox=false, espTracer=false, espName=false, espDist=false,
     bhop=false, speed=false,
     fullbright=false, antiAfk=false,
-    infiniteAmmo=false, gunMod=false,
+    infiniteAmmo=false, fastFire=false,
     teamcheck=true, vischeck=true,
     hitpart="Head",
     aimbotKey=Enum.UserInputType.MouseButton2,
     fov=120, showFov=true,
 }
 
--- visible check
 local function isVisible(part)
     if not cfg.vischeck then return true end
     local origin = Camera.CFrame.Position
-    local dir    = part.Position - origin
-    local ray    = Ray.new(origin, dir)
+    local ray    = Ray.new(origin, part.Position - origin)
     local hit    = workspace:FindPartOnRayWithIgnoreList(ray, {lp.Character})
     if not hit then return true end
     for _, p in pairs(Players:GetPlayers()) do
@@ -44,13 +42,11 @@ local function isVisible(part)
     return false
 end
 
--- team check
 local function sameTeam(p)
     if not cfg.teamcheck then return false end
     return lp.Team ~= nil and p.Team == lp.Team
 end
 
--- target finder
 local function getTarget()
     local best, bd = nil, math.huge
     local cx = Camera.ViewportSize.X/2
@@ -74,52 +70,35 @@ local function getTarget()
     return best
 end
 
--- NO RECOIL via gyro hook on Camera
--- Arsenal applies recoil by calling Camera:Rotate() or adjusting CFrame offset
--- We negate it by locking Camera.CFrame Y rotation delta each frame
-local lastCamCF = Camera.CFrame
-RunService.RenderStepped:Connect(function()
-    if cfg.norecoil then
-        local cur = Camera.CFrame
-        -- strip vertical pitch change, keep horizontal aim
-        local lastLook = lastCamCF.LookVector
-        local curLook  = cur.LookVector
-        -- if pitch jumped more than threshold, flatten it back
-        local pitchDelta = math.asin(curLook.Y) - math.asin(lastLook.Y)
-        if pitchDelta > 0.008 then -- upward kick = recoil
-            local flatCF = CFrame.new(cur.Position)
-                * CFrame.Angles(0, math.atan2(-cur.LookVector.X, -cur.LookVector.Z), 0)
-                * CFrame.Angles(math.asin(lastLook.Y), 0, 0)
-            Camera.CFrame = flatCF
-        end
-    end
-    lastCamCF = Camera.CFrame
-end)
+-- INFINITE AMMO — hook semua ammo value, reset setiap frame via Heartbeat juga
+local ammoValues = {}
 
--- INFINITE AMMO + GUN MOD
 local function patchTool(tool)
     if not tool:IsA("Tool") then return end
     task.wait(0.2)
     for _, v in pairs(tool:GetDescendants()) do
-        -- infinite ammo: any IntValue/NumberValue named ammo/clip/magazine/bullets
-        if cfg.infiniteAmmo and (v:IsA("IntValue") or v:IsA("NumberValue")) then
+        if v:IsA("IntValue") or v:IsA("NumberValue") then
             local n = v.Name:lower()
-            if n:find("ammo") or n:find("clip") or n:find("mag") or n:find("bullet") then
-                v.Value = 9999
-                v.Changed:Connect(function(val)
-                    if cfg.infiniteAmmo and val < 9999 then
-                        v.Value = 9999
+            if n:find("ammo") or n:find("clip") or n:find("mag") or n:find("bullet") or n:find("round") then
+                -- set langsung
+                if cfg.infiniteAmmo then v.Value = 9999 end
+                -- daftarkan ke pool
+                ammoValues[v] = true
+                -- hook changed
+                v.Changed:Connect(function()
+                    if cfg.infiniteAmmo then
+                        task.defer(function() v.Value = 9999 end)
                     end
                 end)
             end
         end
-        -- gun mod: damage/firerate/walkspeedmultiplier/reload values
-        if cfg.gunMod then
+        -- fast fire rate
+        if cfg.fastFire then
             local n = v.Name:lower()
             if (v:IsA("NumberValue") or v:IsA("IntValue")) then
-                if n:find("damage") then v.Value = v.Value * 3 end
-                if n:find("firerate") or n:find("fire_rate") or n:find("rpm") then v.Value = v.Value * 2 end
-                if n:find("reload") then v.Value = math.max(0.3, v.Value * 0.3) end
+                if n:find("firerate") or n:find("fire_rate") or n:find("rpm") or n:find("cooldown") or n:find("delay") then
+                    v.Value = v.Value * 0.1
+                end
             end
         end
     end
@@ -135,8 +114,6 @@ lp.CharacterAdded:Connect(function(c)
     char=c; hum=c:WaitForChild("Humanoid"); hrp=c:WaitForChild("HumanoidRootPart")
     hookCharTools(c)
 end)
-
--- also patch backpack
 for _, t in pairs(lp.Backpack:GetChildren()) do patchTool(t) end
 lp.Backpack.ChildAdded:Connect(function(child) patchTool(child) end)
 
@@ -198,7 +175,6 @@ local function updateESP()
     end
 end
 
--- FOV circle
 local fovCircle=Drawing.new("Circle")
 fovCircle.Visible=false; fovCircle.Filled=false
 fovCircle.Color=Color3.fromRGB(255,255,255); fovCircle.Thickness=1; fovCircle.NumSides=64
@@ -407,7 +383,6 @@ end
 local cp=tabPages["Combat"]
 makeSep(cp,"AIM")
 makeToggle(cp,"Aimbot","aimbot")
-makeToggle(cp,"No Recoil","norecoil")
 makeToggle(cp,"Visible Check","vischeck")
 makeSep(cp,"HIT PART")
 makeSelector(cp,"Target",{"Head","Torso","HumanoidRootPart"},function(v) cfg.hitpart=v end)
@@ -447,7 +422,7 @@ end)
 local xp=tabPages["Misc"]
 makeSep(xp,"WEAPON")
 makeToggle(xp,"Infinite Ammo","infiniteAmmo")
-makeToggle(xp,"Gun Modded","gunMod")
+makeToggle(xp,"Fast Fire Rate","fastFire")
 makeSep(xp,"WORLD")
 makeToggle(xp,"Full Bright","fullbright",
     function() game:GetService("Lighting").Brightness=10; game:GetService("Lighting").ClockTime=14 end,
@@ -499,6 +474,16 @@ RunService.Heartbeat:Connect(function(dt)
     end
     if cfg.bhop and hum and hum.FloorMaterial~=Enum.Material.Air then hum.Jump=true end
     if cfg.speed and hum then hum.WalkSpeed=80 end
+    -- infinite ammo pump every frame
+    if cfg.infiniteAmmo then
+        for v in pairs(ammoValues) do
+            if v and v.Parent then
+                if v.Value < 9999 then v.Value = 9999 end
+            else
+                ammoValues[v]=nil
+            end
+        end
+    end
     if htick>=0.05 then
         htick=0
         updateESP()
