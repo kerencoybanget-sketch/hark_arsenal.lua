@@ -30,14 +30,20 @@ local cfg = {
     fov=120, showFov=true,
 }
 
+-- visible check pakai RaycastParams (API baru, tidak deprecated)
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Exclude
+
 local function isVisible(part)
     if not cfg.vischeck then return true end
+    rayParams.FilterDescendantsInstances = {lp.Character}
     local origin = Camera.CFrame.Position
-    local ray    = Ray.new(origin, part.Position - origin)
-    local hit    = workspace:FindPartOnRayWithIgnoreList(ray, {lp.Character})
-    if not hit then return true end
+    local dir    = part.Position - origin
+    local result = workspace:Raycast(origin, dir, rayParams)
+    if not result then return true end
+    local hit = result.Instance
     for _, p in pairs(Players:GetPlayers()) do
-        if p ~= lp and p.Character and p.Character:IsAncestorOf(hit) then return true end
+        if p ~= lp and p.Character and hit:IsDescendantOf(p.Character) then return true end
     end
     return false
 end
@@ -70,32 +76,23 @@ local function getTarget()
     return best
 end
 
--- INFINITE AMMO — hook semua ammo value, reset setiap frame via Heartbeat juga
+-- infinite ammo
 local ammoValues = {}
-
 local function patchTool(tool)
     if not tool:IsA("Tool") then return end
-    task.wait(0.2)
+    task.wait(0.3)
     for _, v in pairs(tool:GetDescendants()) do
         if v:IsA("IntValue") or v:IsA("NumberValue") then
             local n = v.Name:lower()
             if n:find("ammo") or n:find("clip") or n:find("mag") or n:find("bullet") or n:find("round") then
-                -- set langsung
-                if cfg.infiniteAmmo then v.Value = 9999 end
-                -- daftarkan ke pool
                 ammoValues[v] = true
-                -- hook changed
                 v.Changed:Connect(function()
-                    if cfg.infiniteAmmo then
-                        task.defer(function() v.Value = 9999 end)
+                    if cfg.infiniteAmmo and v.Value < 9000 then
+                        v.Value = 9999
                     end
                 end)
             end
-        end
-        -- fast fire rate
-        if cfg.fastFire then
-            local n = v.Name:lower()
-            if (v:IsA("NumberValue") or v:IsA("IntValue")) then
+            if cfg.fastFire then
                 if n:find("firerate") or n:find("fire_rate") or n:find("rpm") or n:find("cooldown") or n:find("delay") then
                     v.Value = v.Value * 0.1
                 end
@@ -105,8 +102,8 @@ local function patchTool(tool)
 end
 
 local function hookCharTools(c)
-    for _, t in pairs(c:GetChildren()) do patchTool(t) end
-    c.ChildAdded:Connect(function(child) patchTool(child) end)
+    for _, t in pairs(c:GetChildren()) do task.spawn(patchTool, t) end
+    c.ChildAdded:Connect(function(child) task.spawn(patchTool, child) end)
 end
 
 hookCharTools(char)
@@ -114,10 +111,12 @@ lp.CharacterAdded:Connect(function(c)
     char=c; hum=c:WaitForChild("Humanoid"); hrp=c:WaitForChild("HumanoidRootPart")
     hookCharTools(c)
 end)
-for _, t in pairs(lp.Backpack:GetChildren()) do patchTool(t) end
-lp.Backpack.ChildAdded:Connect(function(child) patchTool(child) end)
+task.spawn(function()
+    for _, t in pairs(lp.Backpack:GetChildren()) do task.spawn(patchTool, t) end
+end)
+lp.Backpack.ChildAdded:Connect(function(child) task.spawn(patchTool, child) end)
 
--- ESP
+-- ESP — lazy init, hanya buat Drawing saat dibutuhkan
 local espData = {}
 local function clearESP(p)
     if espData[p] then
@@ -139,8 +138,13 @@ local function updateESP()
         local hm=c:FindFirstChildOfClass("Humanoid")
         if not (root and head and hm and hm.Health>0) then clearESP(p); continue end
 
+        -- hanya buat Drawing kalau minimal satu esp aktif
+        local anyEsp = cfg.espBox or cfg.espTracer or cfg.espName or cfg.espDist
+        if not anyEsp then clearESP(p); continue end
+
         if not espData[p] then
-            local box=Drawing.new("Square")
+            local ok, box = pcall(Drawing.new, "Square")
+            if not ok then continue end
             box.Color=Color3.fromRGB(220,60,60); box.Thickness=1; box.Filled=false; box.Visible=false
             local tracer=Drawing.new("Line")
             tracer.Color=Color3.fromRGB(220,60,60); tracer.Thickness=1; tracer.Visible=false
@@ -175,10 +179,15 @@ local function updateESP()
     end
 end
 
-local fovCircle=Drawing.new("Circle")
-fovCircle.Visible=false; fovCircle.Filled=false
-fovCircle.Color=Color3.fromRGB(255,255,255); fovCircle.Thickness=1; fovCircle.NumSides=64
+local fovCircle
+local fovOk, fc = pcall(Drawing.new, "Circle")
+if fovOk then
+    fovCircle=fc
+    fovCircle.Visible=false; fovCircle.Filled=false
+    fovCircle.Color=Color3.fromRGB(255,255,255); fovCircle.Thickness=1; fovCircle.NumSides=64
+end
 local function updateFovCircle()
+    if not fovCircle then return end
     fovCircle.Visible=cfg.showFov
     fovCircle.Position=Vector2.new(Camera.ViewportSize.X/2,Camera.ViewportSize.Y/2)
     fovCircle.Radius=cfg.fov/2
@@ -379,7 +388,7 @@ local function makeFovSlider(page)
     end)
 end
 
--- COMBAT TAB
+-- COMBAT
 local cp=tabPages["Combat"]
 makeSep(cp,"AIM")
 makeToggle(cp,"Aimbot","aimbot")
@@ -400,7 +409,7 @@ makeSep(cp,"FOV")
 makeToggle(cp,"Show FOV Circle","showFov")
 makeFovSlider(cp)
 
--- VISUALS TAB
+-- VISUALS
 local vp=tabPages["Visuals"]
 makeSep(vp,"ESP")
 makeToggle(vp,"Box ESP","espBox")
@@ -410,7 +419,7 @@ makeToggle(vp,"Distance ESP","espDist")
 makeSep(vp,"FILTER")
 makeToggle(vp,"Team Check","teamcheck")
 
--- MOVEMENT TAB
+-- MOVEMENT
 local mp=tabPages["Movement"]
 makeSep(mp,"MOVEMENT")
 makeToggle(mp,"Bhop","bhop")
@@ -418,7 +427,7 @@ makeToggle(mp,"Speed Hack","speed",nil,function()
     if char then local h=char:FindFirstChildOfClass("Humanoid") if h then h.WalkSpeed=16 end end
 end)
 
--- MISC TAB
+-- MISC
 local xp=tabPages["Misc"]
 makeSep(xp,"WEAPON")
 makeToggle(xp,"Infinite Ammo","infiniteAmmo")
@@ -436,7 +445,7 @@ hint.Font=Enum.Font.Gotham; hint.LayoutOrder=99; hint.Parent=xp
 
 setTab("Combat")
 
--- AIMBOT HOLD
+-- AIMBOT INPUT
 local aimbotActive=false
 UIS.InputBegan:Connect(function(inp,gpe)
     if gpe then return end
@@ -467,26 +476,15 @@ RunService.Heartbeat:Connect(function(dt)
         local t=getTarget()
         if t and t.Character then
             local part=t.Character:FindFirstChild(cfg.hitpart) or t.Character:FindFirstChild("Head")
-            if part then
-                Camera.CFrame=CFrame.new(Camera.CFrame.Position, part.Position)
-            end
+            if part then Camera.CFrame=CFrame.new(Camera.CFrame.Position, part.Position) end
         end
     end
     if cfg.bhop and hum and hum.FloorMaterial~=Enum.Material.Air then hum.Jump=true end
     if cfg.speed and hum then hum.WalkSpeed=80 end
-    -- infinite ammo pump every frame
     if cfg.infiniteAmmo then
         for v in pairs(ammoValues) do
-            if v and v.Parent then
-                if v.Value < 9999 then v.Value = 9999 end
-            else
-                ammoValues[v]=nil
-            end
+            if v and v.Parent and v.Value < 9000 then v.Value=9999 end
         end
     end
-    if htick>=0.05 then
-        htick=0
-        updateESP()
-        updateFovCircle()
-    end
+    if htick>=0.05 then htick=0; updateESP(); updateFovCircle() end
 end)
