@@ -11,9 +11,10 @@ local RunService = game:GetService("RunService")
 local UIS        = game:GetService("UserInputService")
 local WS         = game:GetService("Workspace")
 local lp         = Players.LocalPlayer
-local pg         = lp:WaitForChild("PlayerGui")
-local Cam        = WS.CurrentCamera
+local pg         = lp:WaitForChild("PlayerGui", 10) or lp:FindFirstChildOfClass("PlayerGui") or lp.PlayerGui
 local Light      = game:GetService("Lighting")
+local Cam; task.spawn(function() Cam = WS.CurrentCamera or WS:WaitForChild("Camera", 10) end)
+task.wait(0.1); if not Cam then Cam = WS.CurrentCamera end
 
 -- cleanup
 pcall(function()
@@ -52,6 +53,8 @@ lp.CharacterAdded:Connect(function(c) pcall(grab,c) end)
 -- HELPERS
 -- ═══════════════════════════════════════════════
 local function dist2d(pos)
+    if not Cam then Cam = WS.CurrentCamera end
+    if not Cam then return 9e9 end
     local vp, vis = Cam:WorldToViewportPoint(pos)
     if not vis then return 9e9 end
     local cx,cy = Cam.ViewportSize.X/2, Cam.ViewportSize.Y/2
