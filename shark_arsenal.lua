@@ -19,10 +19,11 @@ lp.CharacterAdded:Connect(function(c)
 end)
 
 local cfg = {
-    aimbot=false, silentAim=false, norecoil=false,
+    aimbot=false, norecoil=false,
     espBox=false, espTracer=false, espName=false, espDist=false,
     bhop=false, speed=false,
-    fullbright=false, antiAfk=false, unlimitedAmmo=false,
+    fullbright=false, antiAfk=false,
+    infiniteAmmo=false, gunMod=false,
     teamcheck=true, vischeck=true,
     hitpart="Head",
     aimbotKey=Enum.UserInputType.MouseButton2,
@@ -33,11 +34,10 @@ local cfg = {
 local function isVisible(part)
     if not cfg.vischeck then return true end
     local origin = Camera.CFrame.Position
-    local dir    = (part.Position - origin)
+    local dir    = part.Position - origin
     local ray    = Ray.new(origin, dir)
-    local hit    = workspace:FindPartOnRayWithIgnoreList(ray, {lp.Character, Camera})
+    local hit    = workspace:FindPartOnRayWithIgnoreList(ray, {lp.Character})
     if not hit then return true end
-    -- visible if hit part is inside target character
     for _, p in pairs(Players:GetPlayers()) do
         if p ~= lp and p.Character and p.Character:IsAncestorOf(hit) then return true end
     end
@@ -74,182 +74,156 @@ local function getTarget()
     return best
 end
 
--- silent aim: hook __index on Camera to redirect LookVector on raycast calls
-local saOrigNewindex
-local function hookSilentAim()
-    local ok, mt = pcall(getrawmetatable, workspace)
-    if not ok then return end
-    -- Arsenal uses workspace raycasts, hook Camera CFrame __newindex
-    local ok2, cmt = pcall(getrawmetatable, Camera)
-    if not ok2 then return end
-    pcall(setreadonly, cmt, false)
-    saOrigNewindex = rawget(cmt, "__newindex")
-    cmt.__newindex = newcclosure(function(self, k, v)
-        if k == "CFrame" and cfg.silentAim then
-            local t = getTarget()
-            if t and t.Character then
-                local part = t.Character:FindFirstChild(cfg.hitpart)
-                          or t.Character:FindFirstChild("Head")
-                if part then
-                    v = CFrame.new(v.Position, part.Position)
-                end
+-- NO RECOIL via gyro hook on Camera
+-- Arsenal applies recoil by calling Camera:Rotate() or adjusting CFrame offset
+-- We negate it by locking Camera.CFrame Y rotation delta each frame
+local lastCamCF = Camera.CFrame
+RunService.RenderStepped:Connect(function()
+    if cfg.norecoil then
+        local cur = Camera.CFrame
+        -- strip vertical pitch change, keep horizontal aim
+        local lastLook = lastCamCF.LookVector
+        local curLook  = cur.LookVector
+        -- if pitch jumped more than threshold, flatten it back
+        local pitchDelta = math.asin(curLook.Y) - math.asin(lastLook.Y)
+        if pitchDelta > 0.008 then -- upward kick = recoil
+            local flatCF = CFrame.new(cur.Position)
+                * CFrame.Angles(0, math.atan2(-cur.LookVector.X, -cur.LookVector.Z), 0)
+                * CFrame.Angles(math.asin(lastLook.Y), 0, 0)
+            Camera.CFrame = flatCF
+        end
+    end
+    lastCamCF = Camera.CFrame
+end)
+
+-- INFINITE AMMO + GUN MOD
+local function patchTool(tool)
+    if not tool:IsA("Tool") then return end
+    task.wait(0.2)
+    for _, v in pairs(tool:GetDescendants()) do
+        -- infinite ammo: any IntValue/NumberValue named ammo/clip/magazine/bullets
+        if cfg.infiniteAmmo and (v:IsA("IntValue") or v:IsA("NumberValue")) then
+            local n = v.Name:lower()
+            if n:find("ammo") or n:find("clip") or n:find("mag") or n:find("bullet") then
+                v.Value = 9999
+                v.Changed:Connect(function(val)
+                    if cfg.infiniteAmmo and val < 9999 then
+                        v.Value = 9999
+                    end
+                end)
             end
         end
-        if saOrigNewindex then
-            saOrigNewindex(self, k, v)
-        else
-            rawset(self, k, v)
-        end
-    end)
-end
-pcall(hookSilentAim)
-
--- unlimited ammo hook
-local ammoHooked = false
-local function hookAmmo()
-    if ammoHooked then return end
-    for _, tool in pairs(lp.Character and lp.Character:GetChildren() or {}) do
-        if tool:IsA("Tool") then
-            for _, v in pairs(tool:GetDescendants()) do
-                if v:IsA("IntValue") and (v.Name:lower():find("ammo") or v.Name:lower():find("clip")) then
-                    v.Changed:Connect(function()
-                        if cfg.unlimitedAmmo then v.Value = 9999 end
-                    end)
-                end
+        -- gun mod: damage/firerate/walkspeedmultiplier/reload values
+        if cfg.gunMod then
+            local n = v.Name:lower()
+            if (v:IsA("NumberValue") or v:IsA("IntValue")) then
+                if n:find("damage") then v.Value = v.Value * 3 end
+                if n:find("firerate") or n:find("fire_rate") or n:find("rpm") then v.Value = v.Value * 2 end
+                if n:find("reload") then v.Value = math.max(0.3, v.Value * 0.3) end
             end
         end
     end
-    ammoHooked = true
-end
--- also hook on tool equip
-lp.CharacterAdded:Connect(function(c)
-    c.ChildAdded:Connect(function(child)
-        if child:IsA("Tool") then
-            task.wait(0.1)
-            for _, v in pairs(child:GetDescendants()) do
-                if v:IsA("IntValue") and (v.Name:lower():find("ammo") or v.Name:lower():find("clip")) then
-                    v.Changed:Connect(function()
-                        if cfg.unlimitedAmmo then v.Value = 9999 end
-                    end)
-                end
-            end
-        end
-    end)
-end)
-if char then
-    char.ChildAdded:Connect(function(child)
-        if child:IsA("Tool") then
-            task.wait(0.1)
-            for _, v in pairs(child:GetDescendants()) do
-                if v:IsA("IntValue") and (v.Name:lower():find("ammo") or v.Name:lower():find("clip")) then
-                    v.Changed:Connect(function()
-                        if cfg.unlimitedAmmo then v.Value = 9999 end
-                    end)
-                end
-            end
-        end
-    end)
-    hookAmmo()
 end
 
--- ESP drawing pool
+local function hookCharTools(c)
+    for _, t in pairs(c:GetChildren()) do patchTool(t) end
+    c.ChildAdded:Connect(function(child) patchTool(child) end)
+end
+
+hookCharTools(char)
+lp.CharacterAdded:Connect(function(c)
+    char=c; hum=c:WaitForChild("Humanoid"); hrp=c:WaitForChild("HumanoidRootPart")
+    hookCharTools(c)
+end)
+
+-- also patch backpack
+for _, t in pairs(lp.Backpack:GetChildren()) do patchTool(t) end
+lp.Backpack.ChildAdded:Connect(function(child) patchTool(child) end)
+
+-- ESP
 local espData = {}
 local function clearESP(p)
     if espData[p] then
         for _, v in pairs(espData[p]) do pcall(function() v:Remove() end) end
-        espData[p] = nil
+        espData[p]=nil
     end
 end
 
 local function updateESP()
-    -- clear dead entries
     for p in pairs(espData) do
         if not p or not p.Parent then clearESP(p) end
     end
     for _, p in pairs(Players:GetPlayers()) do
-        if p == lp or sameTeam(p) then clearESP(p); continue end
-        local c = p.Character
+        if p==lp or sameTeam(p) then clearESP(p); continue end
+        local c=p.Character
         if not c then clearESP(p); continue end
-        local root = c:FindFirstChild("HumanoidRootPart")
-        local head = c:FindFirstChild("Head")
-        local hm   = c:FindFirstChildOfClass("Humanoid")
-        if not (root and head and hm and hm.Health > 0) then clearESP(p); continue end
+        local root=c:FindFirstChild("HumanoidRootPart")
+        local head=c:FindFirstChild("Head")
+        local hm=c:FindFirstChildOfClass("Humanoid")
+        if not (root and head and hm and hm.Health>0) then clearESP(p); continue end
 
-        -- create drawings if missing
         if not espData[p] then
-            local box    = Drawing.new("Square")
-            box.Color    = Color3.fromRGB(220,60,60)
-            box.Thickness= 1; box.Filled=false; box.Visible=false
-            local tracer     = Drawing.new("Line")
-            tracer.Color     = Color3.fromRGB(220,60,60)
-            tracer.Thickness = 1; tracer.Visible=false
-            local name    = Drawing.new("Text")
-            name.Color    = Color3.fromRGB(255,255,255)
-            name.Size     = 13; name.Center=true; name.Outline=true; name.Visible=false
-            local dist    = Drawing.new("Text")
-            dist.Color    = Color3.fromRGB(180,180,180)
-            dist.Size     = 11; dist.Center=true; dist.Outline=true; dist.Visible=false
-            espData[p]    = {box=box, tracer=tracer, name=name, dist=dist}
+            local box=Drawing.new("Square")
+            box.Color=Color3.fromRGB(220,60,60); box.Thickness=1; box.Filled=false; box.Visible=false
+            local tracer=Drawing.new("Line")
+            tracer.Color=Color3.fromRGB(220,60,60); tracer.Thickness=1; tracer.Visible=false
+            local name=Drawing.new("Text")
+            name.Color=Color3.fromRGB(255,255,255); name.Size=13; name.Center=true; name.Outline=true; name.Visible=false
+            local dist=Drawing.new("Text")
+            dist.Color=Color3.fromRGB(180,180,180); dist.Size=11; dist.Center=true; dist.Outline=true; dist.Visible=false
+            espData[p]={box=box,tracer=tracer,name=name,dist=dist}
         end
 
-        local d = espData[p]
-        local topPos, topVis = Camera:WorldToViewportPoint(head.Position + Vector3.new(0,0.8,0))
-        local botPos         = Camera:WorldToViewportPoint(root.Position - Vector3.new(0,2.8,0))
-        local onScreen       = topVis and topPos.Z > 0
+        local d=espData[p]
+        local topPos,topVis=Camera:WorldToViewportPoint(head.Position+Vector3.new(0,0.8,0))
+        local botPos=Camera:WorldToViewportPoint(root.Position-Vector3.new(0,2.8,0))
+        local onScreen=topVis and topPos.Z>0
+        local bh=math.abs(topPos.Y-botPos.Y); local bw=bh*0.45
+        local distance=hrp and math.floor((hrp.Position-root.Position).Magnitude) or 0
 
-        local bh = math.abs(topPos.Y - botPos.Y)
-        local bw = bh * 0.45
-        local distance = hrp and math.floor((hrp.Position - root.Position).Magnitude) or 0
-
-        d.box.Visible    = onScreen and cfg.espBox
-        d.tracer.Visible = onScreen and cfg.espTracer
-        d.name.Visible   = onScreen and cfg.espName
-        d.dist.Visible   = onScreen and cfg.espDist
-
+        d.box.Visible=onScreen and cfg.espBox
+        d.tracer.Visible=onScreen and cfg.espTracer
+        d.name.Visible=onScreen and cfg.espName
+        d.dist.Visible=onScreen and cfg.espDist
         if onScreen then
-            d.box.Size     = Vector2.new(bw, bh)
-            d.box.Position = Vector2.new(topPos.X - bw/2, topPos.Y)
-            d.tracer.From  = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y)
-            d.tracer.To    = Vector2.new(topPos.X, botPos.Y)
-            d.name.Text    = p.DisplayName
-            d.name.Position= Vector2.new(topPos.X, topPos.Y - 16)
-            d.dist.Text    = distance.."m"
-            d.dist.Position= Vector2.new(topPos.X, botPos.Y + 2)
+            d.box.Size=Vector2.new(bw,bh)
+            d.box.Position=Vector2.new(topPos.X-bw/2,topPos.Y)
+            d.tracer.From=Vector2.new(Camera.ViewportSize.X/2,Camera.ViewportSize.Y)
+            d.tracer.To=Vector2.new(topPos.X,botPos.Y)
+            d.name.Text=p.DisplayName
+            d.name.Position=Vector2.new(topPos.X,topPos.Y-16)
+            d.dist.Text=distance.."m"
+            d.dist.Position=Vector2.new(topPos.X,botPos.Y+2)
         end
     end
 end
 
 -- FOV circle
-local fovCircle          = Drawing.new("Circle")
-fovCircle.Visible        = false
-fovCircle.Filled         = false
-fovCircle.Color          = Color3.fromRGB(255,255,255)
-fovCircle.Thickness      = 1
-fovCircle.NumSides       = 64
-
+local fovCircle=Drawing.new("Circle")
+fovCircle.Visible=false; fovCircle.Filled=false
+fovCircle.Color=Color3.fromRGB(255,255,255); fovCircle.Thickness=1; fovCircle.NumSides=64
 local function updateFovCircle()
-    fovCircle.Visible  = cfg.showFov
-    fovCircle.Position = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)
-    fovCircle.Radius   = cfg.fov/2
+    fovCircle.Visible=cfg.showFov
+    fovCircle.Position=Vector2.new(Camera.ViewportSize.X/2,Camera.ViewportSize.Y/2)
+    fovCircle.Radius=cfg.fov/2
 end
 
 -- GUI
-local sg = Instance.new("ScreenGui")
+local sg=Instance.new("ScreenGui")
 sg.Name="SharkHub"; sg.ResetOnSpawn=false
 sg.DisplayOrder=999; sg.IgnoreGuiInset=true; sg.Parent=lp.PlayerGui
 
-local win = Instance.new("Frame")
+local win=Instance.new("Frame")
 win.Size=UDim2.new(0,285,0,380)
 win.Position=UDim2.new(0,50,0,50)
 win.BackgroundColor3=Color3.fromRGB(28,28,32)
 win.BorderSizePixel=0; win.Active=true; win.Draggable=true; win.Parent=sg
 Instance.new("UICorner").Parent=win
 
-UIS.InputBegan:Connect(function(inp,gpe)
+UIS.InputBegan:Connect(function(inp)
     if inp.KeyCode==Enum.KeyCode.Insert then win.Visible=not win.Visible end
 end)
 
--- topbar
 local topbar=Instance.new("Frame")
 topbar.Size=UDim2.new(1,0,0,36)
 topbar.BackgroundColor3=Color3.fromRGB(20,20,24)
@@ -272,7 +246,6 @@ xbtn.BorderSizePixel=0; xbtn.Parent=topbar
 Instance.new("UICorner").Parent=xbtn
 xbtn.MouseButton1Click:Connect(function() win.Visible=false end)
 
--- sidebar
 local sidebar=Instance.new("Frame")
 sidebar.Size=UDim2.new(0,80,1,-36); sidebar.Position=UDim2.new(0,0,0,36)
 sidebar.BackgroundColor3=Color3.fromRGB(20,20,24)
@@ -434,17 +407,18 @@ end
 local cp=tabPages["Combat"]
 makeSep(cp,"AIM")
 makeToggle(cp,"Aimbot","aimbot")
-makeToggle(cp,"Silent Aim","silentAim")
-makeToggle(cp,"Visible Check","vischeck")
 makeToggle(cp,"No Recoil","norecoil")
+makeToggle(cp,"Visible Check","vischeck")
 makeSep(cp,"HIT PART")
 makeSelector(cp,"Target",{"Head","Torso","HumanoidRootPart"},function(v) cfg.hitpart=v end)
 makeSep(cp,"AIMBOT KEY")
-makeSelector(cp,"Key",{"RMB","LMB","Q","F"},function(v)
-    if v=="RMB" then cfg.aimbotKey=Enum.UserInputType.MouseButton2
+makeSelector(cp,"Key",{"RMB","LMB","MB4","MB5","Q","F"},function(v)
+    if     v=="RMB" then cfg.aimbotKey=Enum.UserInputType.MouseButton2
     elseif v=="LMB" then cfg.aimbotKey=Enum.UserInputType.MouseButton1
-    elseif v=="Q" then cfg.aimbotKey=Enum.KeyCode.Q
-    elseif v=="F" then cfg.aimbotKey=Enum.KeyCode.F
+    elseif v=="MB4" then cfg.aimbotKey=Enum.UserInputType.MouseButton4
+    elseif v=="MB5" then cfg.aimbotKey=Enum.UserInputType.MouseButton5
+    elseif v=="Q"   then cfg.aimbotKey=Enum.KeyCode.Q
+    elseif v=="F"   then cfg.aimbotKey=Enum.KeyCode.F
     end
 end)
 makeSep(cp,"FOV")
@@ -472,7 +446,8 @@ end)
 -- MISC TAB
 local xp=tabPages["Misc"]
 makeSep(xp,"WEAPON")
-makeToggle(xp,"Unlimited Ammo","unlimitedAmmo")
+makeToggle(xp,"Infinite Ammo","infiniteAmmo")
+makeToggle(xp,"Gun Modded","gunMod")
 makeSep(xp,"WORLD")
 makeToggle(xp,"Full Bright","fullbright",
     function() game:GetService("Lighting").Brightness=10; game:GetService("Lighting").ClockTime=14 end,
@@ -500,12 +475,12 @@ UIS.InputEnded:Connect(function(inp)
 end)
 
 -- anti afk
-local vu = game:GetService("VirtualUser")
+local vu=game:GetService("VirtualUser")
 lp.Idled:Connect(function()
     if cfg.antiAfk then
-        vu:Button2Down(Vector2.new(0,0), Camera.CFrame)
+        vu:Button2Down(Vector2.new(0,0),Camera.CFrame)
         task.wait(1)
-        vu:Button2Up(Vector2.new(0,0), Camera.CFrame)
+        vu:Button2Up(Vector2.new(0,0),Camera.CFrame)
     end
 end)
 
@@ -513,7 +488,6 @@ end)
 local htick=0
 RunService.Heartbeat:Connect(function(dt)
     htick=htick+dt
-    -- aimbot hold
     if cfg.aimbot and aimbotActive then
         local t=getTarget()
         if t and t.Character then
