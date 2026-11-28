@@ -15,11 +15,12 @@ end
 
 local char, hum, hrp
 local function setupChar(c)
-    char=c; hum=c:WaitForChild("Humanoid"); hrp=c:WaitForChild("HumanoidRootPart")
-    if hum then hum.BreakJointsOnDeath=false end
+    char=c
+    pcall(function() hum=c:WaitForChild("Humanoid",3) end)
+    pcall(function() hrp=c:WaitForChild("HumanoidRootPart",3) end)
 end
-setupChar(lp.Character or lp.CharacterAdded:Wait())
-lp.CharacterAdded:Connect(setupChar)
+pcall(function() setupChar(lp.Character or lp.CharacterAdded:Wait()) end)
+lp.CharacterAdded:Connect(function(c) pcall(function() setupChar(c) end) end)
 
 local cfg = {
     silentAim=false, saTarget="Head", saWallCheck=true, saFOV=120,
@@ -477,18 +478,19 @@ end
 RunService.Heartbeat:Connect(function(dt)
     for i=1,12 do t[i]=t[i]+dt end
 
-    if hum then
-        if cfg.speedHack then hum.WalkSpeed=cfg.speedVal end
-        if cfg.jumpHack then hum.JumpPower=cfg.jumpVal end
-        if cfg.infStamina then
-            pcall(function()
+    pcall(function()
+        if hum then
+            if cfg.speedHack then hum.WalkSpeed=cfg.speedVal end
+            if cfg.jumpHack then hum.JumpPower=cfg.jumpVal end
+            if cfg.infStamina then
                 if hum:GetAttribute("Stamina") ~= nil then
                     hum:SetAttribute("Stamina", hum:GetAttribute("MaxStamina") or 100)
                 end
-            end)
+            end
         end
-    end
+    end)
 
+    pcall(function()
     if cfg.fly and hrp then
         local bv=hrp:FindFirstChild("FlyVel"); local bg=hrp:FindFirstChild("FlyGyr")
         if not bv then startFly(); bv=hrp:FindFirstChild("FlyVel"); bg=hrp:FindFirstChild("FlyGyr") end
@@ -504,61 +506,71 @@ RunService.Heartbeat:Connect(function(dt)
         end
     end
 
-    if cfg.autoSkipKillcam and t[1]>=0.5 then t[1]=0; trySkipKillcam() end
+    end) -- end fly pcall
+
+    if cfg.autoSkipKillcam and t[1]>=0.5 then t[1]=0; pcall(trySkipKillcam) end
 
     if cfg.bringAll and t[2]>=3 then t[2]=0
-        for _,b in pairs(getNPCsByTag({"body","dead","corpse","victim"})) do bringBodyToTruck(b) end
+        pcall(function() for _,b in pairs(getNPCsByTag({"body","dead","corpse","victim"})) do bringBodyToTruck(b) end end)
     end
 
     if cfg.autoCleanBlood and t[3]>=2 then t[3]=0
-        for _,p in pairs(WS:GetDescendants()) do
-            if (p:IsA("BasePart") or p:IsA("Decal")) then
-                local n=p.Name:lower()
-                if n:find("blood") or n:find("splat") or n:find("stain") then p.Transparency=1 end
+        pcall(function()
+            for _,p in pairs(WS:GetDescendants()) do
+                if (p:IsA("BasePart") or p:IsA("Decal")) then
+                    local n=p.Name:lower()
+                    if n:find("blood") or n:find("splat") or n:find("stain") then p.Transparency=1 end
+                end
             end
-        end
+        end)
     end
 
     if cfg.autoSell and t[4]>=5 then t[4]=0
-        for _,v in pairs(WS:GetDescendants()) do
-            local n=v.Name:lower()
-            if n:find("sell") or n:find("crate") or n:find("hideout") then
-                local pp=v:FindFirstChildOfClass("ProximityPrompt") or (v:IsA("Model") and v:FindFirstChildWhichIsA("ProximityPrompt",true))
-                if pp then pcall(function() pp:InputHoldBegin() end) end
+        pcall(function()
+            for _,v in pairs(WS:GetDescendants()) do
+                local n=v.Name:lower()
+                if n:find("sell") or n:find("crate") or n:find("hideout") then
+                    local pp=v:FindFirstChildOfClass("ProximityPrompt") or (v:IsA("Model") and v:FindFirstChildWhichIsA("ProximityPrompt",true))
+                    if pp then pcall(function() pp:InputHoldBegin() end) end
+                end
             end
-        end
+        end)
     end
-    if cfg.autoPullLever and t[5]>=4 then t[5]=0; tryPullLever() end
+    if cfg.autoPullLever and t[5]>=4 then t[5]=0; pcall(tryPullLever) end
 
     if cfg.antiAfk and t[6]>=30 then t[6]=0
-        if hrp then local orig=hrp.CFrame; hrp.CFrame=orig*CFrame.new(0,0,0.1); task.defer(function() if hrp then hrp.CFrame=orig end end) end
+        pcall(function()
+            if hrp then local orig=hrp.CFrame; hrp.CFrame=orig*CFrame.new(0,0,0.1); task.defer(function() if hrp then hrp.CFrame=orig end end) end
+        end)
     end
 
-    if t[7]>=0.4 then t[7]=0; clearESP()
-        for _,v in pairs(WS:GetDescendants()) do
-            if v:IsA("Model") then
-                local root=v:FindFirstChild("HumanoidRootPart") or v:FindFirstChildOfClass("BasePart")
-                if not root then continue end
-                if cfg.espTarget and espTagMatch(v,{"target","assassin","victim","vip"}) then
-                    addESPBoard(root,"🎯 TARGET $1,800",Color3.fromRGB(255,80,80))
-                end
-                if cfg.espGuard and espTagMatch(v,{"guard","security","police","officer"}) then
-                    addESPBoard(root,"🛡 GUARD",Color3.fromRGB(80,120,255))
-                end
-                if cfg.espBody and espTagMatch(v,{"body","dead","corpse"}) then
-                    addESPBoard(root,"💀 BODY",Color3.fromRGB(180,180,180))
-                end
-                if cfg.espCCTV and espTagMatch(v,{"cctv","camera","cam","surveillance"}) then
-                    addESPBoard(root,"📷 CCTV",Color3.fromRGB(255,200,0))
-                end
-                if cfg.espLoot and espTagMatch(v,{"loot","item","pickup","weapon","gun","knife"}) then
-                    addESPBoard(root,"📦 LOOT",Color3.fromRGB(0,220,100))
-                end
-                if cfg.espCrew and espTagMatch(v,{"crew","ally","partner","teammate"}) then
-                    addESPBoard(root,"🤝 CREW",Color3.fromRGB(100,255,200))
+    if t[7]>=0.4 then t[7]=0; pcall(clearESP)
+        pcall(function()
+            for _,v in pairs(WS:GetDescendants()) do
+                if v:IsA("Model") then
+                    local root=v:FindFirstChild("HumanoidRootPart") or v:FindFirstChildOfClass("BasePart")
+                    if not root then continue end
+                    if cfg.espTarget and espTagMatch(v,{"target","assassin","victim","vip"}) then
+                        addESPBoard(root,"🎯 TARGET $1,800",Color3.fromRGB(255,80,80))
+                    end
+                    if cfg.espGuard and espTagMatch(v,{"guard","security","police","officer"}) then
+                        addESPBoard(root,"🛡 GUARD",Color3.fromRGB(80,120,255))
+                    end
+                    if cfg.espBody and espTagMatch(v,{"body","dead","corpse"}) then
+                        addESPBoard(root,"💀 BODY",Color3.fromRGB(180,180,180))
+                    end
+                    if cfg.espCCTV and espTagMatch(v,{"cctv","camera","cam","surveillance"}) then
+                        addESPBoard(root,"📷 CCTV",Color3.fromRGB(255,200,0))
+                    end
+                    if cfg.espLoot and espTagMatch(v,{"loot","item","pickup","weapon","gun","knife"}) then
+                        addESPBoard(root,"📦 LOOT",Color3.fromRGB(0,220,100))
+                    end
+                    if cfg.espCrew and espTagMatch(v,{"crew","ally","partner","teammate"}) then
+                        addESPBoard(root,"🤝 CREW",Color3.fromRGB(100,255,200))
+                    end
                 end
             end
-        end
+        end)
     end
 end)
 
